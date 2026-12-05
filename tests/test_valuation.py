@@ -22,12 +22,19 @@ def test_all_seven_predefined_vehicles_load() -> None:
 def test_renault_scenic_2015_calibrated_to_12000_eur() -> None:
     cfg = load_vehicles_config()
     scenic_2015 = next(v for v in cfg["vehicles"] if v["id"] == "renault_scenic_2015")
-    ref_dt = datetime(2026, 12, 5, 0, 0, tzinfo=timezone.utc)
-    res = evaluate_vehicle(scenic_2015, at_datetime=ref_dt)
-    assert res.estimated_value_eur == pytest.approx(12000.0, abs=2.0)
-    assert res.original_list_price_eur > 12000.0
-    assert res.accumulated_depreciation_eur == pytest.approx(
-        res.original_list_price_eur - 12000.0, abs=2.0
+    start_dt = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+    later_dt = datetime(2026, 12, 5, 0, 0, tzinfo=timezone.utc)
+
+    res_start = evaluate_vehicle(scenic_2015, at_datetime=start_dt)
+    assert res_start.baseline_value_eur == pytest.approx(12000.0, abs=2.0)
+    assert res_start.estimated_value_eur == pytest.approx(12000.0, abs=2.0)
+    assert res_start.accumulated_depreciation_eur == pytest.approx(0.0, abs=1e-6)
+
+    res_later = evaluate_vehicle(scenic_2015, at_datetime=later_dt)
+    assert res_later.estimated_value_eur < res_start.estimated_value_eur
+    assert 0.0 < res_later.accumulated_depreciation_eur < 100.0
+    assert res_later.accumulated_depreciation_eur == pytest.approx(
+        res_later.baseline_value_eur - res_later.estimated_value_eur, abs=1e-6
     )
 
 

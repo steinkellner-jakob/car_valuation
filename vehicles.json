@@ -1,7 +1,8 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "currency": "EUR",
   "default_annual_mileage_km": 7000,
+  "tracking_start_date": "2026-12-01",
   "provisional_registration_note": "Erstzulassungsdatum basiert mangels tagesgenauer Angabe vorläufig auf dem 01.07. des jeweiligen Baujahres und kann in den Einstellungen korrigiert werden.",
   "vehicles": [
     {
@@ -140,7 +141,7 @@
       "mileage_reference_date": "2026-12-05",
       "expected_annual_mileage_km": 7000,
       "calibrated_current_value_eur": 12000.0,
-      "calibration_reference_date": "2026-12-05",
+      "calibration_reference_date": "2026-12-01",
       "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/56/2013_Renault_Scenic.jpg/960px-2013_Renault_Scenic.jpg",
       "image_attribution": "Wikimedia Commons (CC BY-SA)"
     }

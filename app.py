@@ -204,9 +204,13 @@ def _init_state() -> None:
     if "base_config" not in st.session_state:
         st.session_state["base_config"] = load_vehicles_config()
     if "session_vehicles" not in st.session_state:
-        st.session_state["session_vehicles"] = copy.deepcopy(
-            st.session_state["base_config"]["vehicles"]
-        )
+        base_start = st.session_state["base_config"].get("tracking_start_date", "2026-12-01")
+        vehicles_copy = copy.deepcopy(st.session_state["base_config"]["vehicles"])
+        for item in vehicles_copy:
+            item.setdefault("tracking_start_date", base_start)
+        st.session_state["session_vehicles"] = vehicles_copy
+    if "rate_unit" not in st.session_state:
+        st.session_state["rate_unit"] = "Tag"
     if "selected_vehicle_id" not in st.session_state:
         st.session_state["selected_vehicle_id"] = st.session_state["session_vehicles"][0]["id"]
     if "market_snapshots" not in st.session_state:
@@ -221,8 +225,17 @@ def _get_snapshot_for(vehicle: dict[str, Any], force_refresh: bool = False):
     return snaps[vid]
 
 
+RATE_UNITS: dict[str, tuple[float, int]] = {
+    "Sekunde": (1.0, 5),
+    "Minute": (60.0, 4),
+    "Stunde": (3600.0, 2),
+    "Tag": (86400.0, 2),
+    "Woche": (604800.0, 2),
+}
+
+
 @st.fragment(run_every="1s")
-def render_live_counter_panel(vehicle: dict[str, Any], snapshot: Any) -> None:
+def render_live_counter_panel(vehicle: dict[str, Any], snapshot: Any, rate_unit: str) -> None:
     """Continuously updated valuation & depreciation counter recalculated from current UTC time."""
     now_dt = datetime.now(timezone.utc)
     res = evaluate_vehicle(vehicle, at_datetime=now_dt, snapshot=snapshot)
@@ -230,6 +243,15 @@ def render_live_counter_panel(vehicle: dict[str, Any], snapshot: Any) -> None:
         "<span class='badge badge-warn'>Erstzulassung vorläufig (01.07.)</span>"
         if vehicle.get("first_registration_is_provisional")
         else ""
+    )
+
+    mult, dec = RATE_UNITS.get(rate_unit, (86400.0, 2))
+    selected_rate = res.depreciation_per_second_eur * mult
+    start_date_str = format_date_at(res.tracking_start_date)
+
+    rate_summary = " &nbsp;·&nbsp; ".join(
+        f"<b>{u}:</b> {format_eur(res.depreciation_per_second_eur * m, d)}"
+        for u, (m, d) in RATE_UNITS.items()
     )
 
     col_img, col_counter = st.columns([1.05, 1.95], gap="large")
@@ -251,12 +273,19 @@ def render_live_counter_panel(vehicle: dict[str, Any], snapshot: Any) -> None:
     with col_counter:
         st.markdown(
             f"""
-            <div class="counter-label">Kumulierter Wertverlust seit Erstzulassung {prov_badge}</div>
+            <div class="counter-label">Kumulierter Wertverlust seit {start_date_str} {prov_badge}</div>
             <div class="counter-value">{format_eur(res.accumulated_depreciation_eur, decimals=4)}</div>
             <div class="counter-rate">
-                Aktuelle Verlustrate: {format_eur(res.depreciation_per_second_eur, decimals=5)} / Sekunde
+                Aktuelle Verlustrate: <b>{format_eur(selected_rate, decimals=dec)} / {rate_unit}</b>
+            </div>
+            <div style="font-size:0.78rem;color:#98A2B3;margin-top:0.3rem;font-variant-numeric:tabular-nums;">
+                {rate_summary}
             </div>
             <div class="kpi-grid">
+                <div class="kpi-box">
+                    <div class="kpi-label">Startwert ({start_date_str})</div>
+                    <div class="kpi-val">{format_eur(res.baseline_value_eur, 2)}</div>
+                </div>
                 <div class="kpi-box">
                     <div class="kpi-label">Geschätzter Marktwert</div>
                     <div class="kpi-val">{format_eur(res.estimated_value_eur, 2)}</div>
@@ -266,8 +295,8 @@ def render_live_counter_panel(vehicle: dict[str, Any], snapshot: Any) -> None:
                     <div class="kpi-val">{format_eur(res.original_list_price_eur, 2)}</div>
                 </div>
                 <div class="kpi-box">
-                    <div class="kpi-label">Wertverlust gesamt</div>
-                    <div class="kpi-val">{format_percent(res.depreciation_percent, 1)}</div>
+                    <div class="kpi-label">Wertverlust (seit {start_date_str})</div>
+                    <div class="kpi-val">{format_percent(res.depreciation_percent, 2)}</div>
                 </div>
                 <div class="kpi-box">
                     <div class="kpi-label">Erstzulassung</div>
@@ -317,7 +346,7 @@ def render_overview_cards(vehicles: list[dict[str, Any]], selected_id: str) -> N
                         <span class="card-metric-val">{format_eur(val.estimated_value_eur, 2)}</span>
                     </div>
                     <div class="card-metric-row">
-                        <span class="card-metric-label">Wertverlust</span>
+                        <span class="card-metric-label">Wertverlust (ab 01.12.)</span>
                         <span class="card-metric-loss">-{format_eur(val.accumulated_depreciation_eur, 2)}</span>
                     </div>
                 </div>
@@ -504,10 +533,22 @@ def main() -> None:
 
     # Level B: Selected vehicle detail + live 1-second counter
     st.markdown("---")
-    st.markdown(f"### Detailanalyse: {selected_vehicle['model']}")
+    hdr_col, unit_col = st.columns([2.0, 1.5], vertical_alignment="center")
+    with hdr_col:
+        st.markdown(f"### Detailanalyse: {selected_vehicle['model']}")
+    with unit_col:
+        rate_unit = st.radio(
+            "Anzeige der Verlustrate pro",
+            options=list(RATE_UNITS.keys()),
+            index=list(RATE_UNITS.keys()).index(st.session_state["rate_unit"]),
+            horizontal=True,
+            key="rate_unit_selector",
+        )
+        st.session_state["rate_unit"] = rate_unit
+
     snapshot = _get_snapshot_for(selected_vehicle)
     st.markdown('<div class="detail-panel">', unsafe_allow_html=True)
-    render_live_counter_panel(selected_vehicle, snapshot)
+    render_live_counter_panel(selected_vehicle, snapshot, rate_unit)
     st.markdown("</div>", unsafe_allow_html=True)
 
     initial_val = evaluate_vehicle(selected_vehicle, snapshot=snapshot)

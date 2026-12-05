@@ -25,6 +25,7 @@ from src.mileage import (
 )
 
 DEFAULT_VEHICLES_PATH = Path(__file__).resolve().parent.parent / "vehicles.json"
+DEFAULT_TRACKING_START_DATE = "2026-12-01"
 
 CONFIDENCE_LABELS_DE = {
     "high": "Hoch",
@@ -46,11 +47,14 @@ class ValuationResult:
 
     vehicle_id: str
     timestamp: datetime
+    tracking_start_date: datetime
     age_years: float
     projected_mileage_km: float
     original_list_price_eur: float
+    baseline_value_eur: float
     estimated_value_eur: float
     accumulated_depreciation_eur: float
+    total_depreciation_since_registration_eur: float
     depreciation_percent: float
     depreciation_per_second_eur: float
     confidence: str
@@ -158,8 +162,24 @@ def evaluate_vehicle(
 
     list_price = float(vehicle["original_list_price_eur"])
     est_value = dep_model.estimate_value(age_years, projected_km)
-    acc_dep = max(0.0, list_price - est_value)
-    dep_pct = (acc_dep / list_price) if list_price > 0.0 else 0.0
+
+    track_start_str = vehicle.get("tracking_start_date") or DEFAULT_TRACKING_START_DATE
+    track_start_dt = parse_date_as_utc(track_start_str)
+    # Effective start is never before first registration
+    effective_start_dt = max(reg_dt, track_start_dt)
+    start_age_years = max(0.0, (effective_start_dt - reg_dt).total_seconds() / SECONDS_PER_YEAR)
+    start_km = compute_mileage_at(
+        first_registration=vehicle["first_registration"],
+        current_mileage_km=float(vehicle["current_mileage_km"]),
+        mileage_reference_date=vehicle["mileage_reference_date"],
+        expected_annual_mileage_km=float(vehicle["expected_annual_mileage_km"]),
+        at_datetime=effective_start_dt,
+    )
+    baseline_value = dep_model.estimate_value(start_age_years, start_km)
+
+    acc_dep = max(0.0, baseline_value - est_value) if now_dt >= effective_start_dt else 0.0
+    total_dep_since_reg = max(0.0, list_price - est_value)
+    dep_pct = (acc_dep / baseline_value) if baseline_value > 0.0 else 0.0
     dep_per_sec = (
         dep_model.depreciation_per_second(age_years, projected_km, dm_dt)
         if now_dt >= reg_dt
@@ -169,11 +189,14 @@ def evaluate_vehicle(
     return ValuationResult(
         vehicle_id=vehicle["id"],
         timestamp=now_dt,
+        tracking_start_date=effective_start_dt,
         age_years=age_years,
         projected_mileage_km=projected_km,
         original_list_price_eur=list_price,
+        baseline_value_eur=baseline_value,
         estimated_value_eur=est_value,
         accumulated_depreciation_eur=acc_dep,
+        total_depreciation_since_registration_eur=total_dep_since_reg,
         depreciation_percent=dep_pct,
         depreciation_per_second_eur=dep_per_sec,
         confidence=snap.confidence,
