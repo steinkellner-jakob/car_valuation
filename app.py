@@ -201,8 +201,12 @@ FALLBACK_SVG_DATA_URI = (
 
 
 def _init_state() -> None:
-    if "base_config" not in st.session_state:
+    if (
+        "base_config" not in st.session_state
+        or st.session_state["base_config"].get("schema_version") != "1.1"
+    ):
         st.session_state["base_config"] = load_vehicles_config()
+        st.session_state.pop("session_vehicles", None)
     if "session_vehicles" not in st.session_state:
         base_start = st.session_state["base_config"].get("tracking_start_date", "2026-12-01")
         vehicles_copy = copy.deepcopy(st.session_state["base_config"]["vehicles"])
